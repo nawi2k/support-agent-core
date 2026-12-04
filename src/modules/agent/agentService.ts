@@ -1,8 +1,10 @@
 import { GoogleGenAI, Content, Part } from '@google/genai';
 import { KnowledgeStore } from '../knowledge/vectorStore';
 import { agentToolDeclarations, executeAgentTool } from '../tools/agentTools';
+import { ConversationStore } from './conversationRepository';
 
 export interface AgentReply {
+  conversationId?: string;
   answer: string;
   retrievedDocs: Array<{ id: string; title: string; score: number }>;
   toolsExecuted: Array<{ name: string; args: unknown; result: Record<string, unknown> }>;
@@ -12,10 +14,27 @@ export class SupportAgentService {
   constructor(
     private readonly knowledgeStore: KnowledgeStore,
     private readonly apiKey?: string,
-    private readonly modelName = 'gemini-2.5-flash'
+    private readonly modelName = 'gemini-2.5-flash',
+    private readonly conversationStore?: ConversationStore
   ) {}
 
-  async ask(userMessage: string, maxToolRounds = 4): Promise<AgentReply> {
+  async ask(
+    userMessage: string,
+    options?: { maxToolRounds?: number; conversationId?: string }
+  ): Promise<AgentReply> {
+    const maxToolRounds = options?.maxToolRounds ?? 4;
+    const activeConversationId = this.conversationStore
+      ? await this.conversationStore.ensureConversation(options?.conversationId)
+      : undefined;
+
+    if (this.conversationStore && activeConversationId) {
+      await this.conversationStore.appendMessage({
+        conversationId: activeConversationId,
+        role: 'user',
+        content: userMessage,
+      });
+    }
+
     const matches = await this.knowledgeStore.search(userMessage, 2, this.apiKey);
     const retrievedDocs = matches.map(({ doc, score }) => ({
       id: doc.id,
@@ -29,8 +48,18 @@ export class SupportAgentService {
         : 'Sin documentos relevantes en la base de conocimiento.';
 
     if (!this.apiKey) {
+      const localAnswer = `Modo local sin GEMINI_API_KEY. Contexto recuperado:\n${contextBlock}`;
+      if (this.conversationStore && activeConversationId) {
+        await this.conversationStore.appendMessage({
+          conversationId: activeConversationId,
+          role: 'assistant',
+          content: localAnswer,
+          toolsExecuted: [],
+        });
+      }
       return {
-        answer: `Modo local sin GEMINI_API_KEY. Contexto recuperado:\n${contextBlock}`,
+        conversationId: activeConversationId,
+        answer: localAnswer,
         retrievedDocs,
         toolsExecuted: [],
       };
@@ -59,8 +88,18 @@ export class SupportAgentService {
 
       const functionCalls = response.functionCalls;
       if (!functionCalls || functionCalls.length === 0) {
+        const finalAnswer = response.text ?? 'No se pudo generar una respuesta.';
+        if (this.conversationStore && activeConversationId) {
+          await this.conversationStore.appendMessage({
+            conversationId: activeConversationId,
+            role: 'assistant',
+            content: finalAnswer,
+            toolsExecuted,
+          });
+        }
         return {
-          answer: response.text ?? 'No se pudo generar una respuesta.',
+          conversationId: activeConversationId,
+          answer: finalAnswer,
           retrievedDocs,
           toolsExecuted,
         };
@@ -89,8 +128,19 @@ export class SupportAgentService {
       contents.push({ role: 'user', parts: responseParts });
     }
 
+    const fallbackAnswer = 'Se alcanzó el límite máximo de ejecuciones de herramientas para esta consulta.';
+    if (this.conversationStore && activeConversationId) {
+      await this.conversationStore.appendMessage({
+        conversationId: activeConversationId,
+        role: 'assistant',
+        content: fallbackAnswer,
+        toolsExecuted,
+      });
+    }
+
     return {
-      answer: 'Se alcanzó el límite máximo de ejecuciones de herramientas para esta consulta.',
+      conversationId: activeConversationId,
+      answer: fallbackAnswer,
       retrievedDocs,
       toolsExecuted,
     };
