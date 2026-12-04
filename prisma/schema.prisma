@@ -1,0 +1,34 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model KnowledgeDocument {
+  id        String   @id @default(cuid())
+  externalId String  @unique
+  title     String
+  content   String
+  embedding Json
+  createdAt DateTime @default(now())
+}
+
+model Conversation {
+  id        String        @id @default(cuid())
+  title     String?
+  createdAt DateTime    @default(now())
+  messages  ChatMessage[]
+}
+
+model ChatMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  role           String
+  content        String
+  toolsExecuted  Json?
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
