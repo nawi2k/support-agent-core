@@ -1,14 +1,24 @@
 import express, { Request, Response } from 'express';
+import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { env } from './config/env';
 import { KnowledgeStore } from './modules/knowledge/vectorStore';
 import { SupportAgentService } from './modules/agent/agentService';
+import { PrismaConversationStore } from './modules/agent/conversationRepository';
 
 const app = express();
 app.use(express.json());
 
+const prisma = env.DATABASE_URL ? new PrismaClient() : undefined;
+const conversationStore = prisma ? new PrismaConversationStore(prisma) : undefined;
+
 const knowledgeStore = new KnowledgeStore();
-const agentService = new SupportAgentService(knowledgeStore, env.GEMINI_API_KEY);
+const agentService = new SupportAgentService(
+  knowledgeStore,
+  env.GEMINI_API_KEY,
+  'gemini-2.5-flash',
+  conversationStore
+);
 
 const addDocSchema = z.object({
   id: z.string().min(1),
@@ -18,10 +28,15 @@ const addDocSchema = z.object({
 
 const chatSchema = z.object({
   message: z.string().min(1),
+  conversationId: z.string().min(1).optional(),
 });
 
 app.get('/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok', hasGeminiKey: Boolean(env.GEMINI_API_KEY) });
+  res.json({
+    status: 'ok',
+    hasGeminiKey: Boolean(env.GEMINI_API_KEY),
+    hasDatabase: Boolean(env.DATABASE_URL),
+  });
 });
 
 app.post('/api/knowledge', async (req: Request, res: Response) => {
@@ -33,6 +48,12 @@ app.post('/api/knowledge', async (req: Request, res: Response) => {
 
   const { id, title, content } = parsed.data;
   await knowledgeStore.addDocument(id, title, content, env.GEMINI_API_KEY);
+  if (conversationStore) {
+    const matches = await knowledgeStore.search(title, 1, env.GEMINI_API_KEY);
+    if (matches[0]) {
+      await conversationStore.saveKnowledgeDoc(matches[0].doc);
+    }
+  }
   res.status(201).json({ message: 'Documento indexado correctamente', id });
 });
 
@@ -43,7 +64,9 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     return;
   }
 
-  const reply = await agentService.ask(parsed.data.message);
+  const reply = await agentService.ask(parsed.data.message, {
+    conversationId: parsed.data.conversationId,
+  });
   res.json(reply);
 });
 
