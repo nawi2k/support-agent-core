@@ -89,4 +89,10 @@ async function bootstrap() {
   });
 }
 
+export { app };
+
+if (require.main === module) {
+  bootstrap();
+}
+
 bootstrap();
