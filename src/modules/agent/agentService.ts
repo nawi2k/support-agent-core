@@ -145,4 +145,29 @@ export class SupportAgentService {
       toolsExecuted,
     };
   }
+
+  async askStream(
+    userMessage: string,
+    onEvent: (event: {
+      type: 'retrieved_docs' | 'tool_call' | 'delta' | 'done';
+      data: unknown;
+    }) => void,
+    options?: { maxToolRounds?: number; conversationId?: string }
+  ): Promise<AgentReply> {
+    const reply = await this.ask(userMessage, options);
+
+    onEvent({ type: 'retrieved_docs', data: reply.retrievedDocs });
+
+    for (const tool of reply.toolsExecuted) {
+      onEvent({ type: 'tool_call', data: tool });
+    }
+
+    const chunkSize = 48;
+    for (let i = 0; i < reply.answer.length; i += chunkSize) {
+      onEvent({ type: 'delta', data: reply.answer.slice(i, i + chunkSize) });
+    }
+
+    onEvent({ type: 'done', data: reply });
+    return reply;
+  }
 }
