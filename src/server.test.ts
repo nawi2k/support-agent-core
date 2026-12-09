@@ -60,4 +60,22 @@ describe('API endpoints en src/server.ts', () => {
     expect(chatBody.retrievedDocs.some((d) => d.id === 'policy-chargeback')).toBe(true);
     expect(chatBody.answer).toContain('Contracargos y Disputas');
   });
+
+  it('POST /api/chat/stream debería emitir eventos SSE y finalizar con done', async () => {
+    const streamRes = await fetch(`${baseUrl}/api/chat/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: '¿Cuál es la comisión de transferencia inmediata?',
+      }),
+    });
+
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.headers.get('content-type')).toContain('text/event-stream');
+
+    const rawBody = await streamRes.text();
+    expect(rawBody).toContain('event: retrieved_docs');
+    expect(rawBody).toContain('event: delta');
+    expect(rawBody).toContain('event: done');
+  });
 });
