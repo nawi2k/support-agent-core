@@ -1,28 +1,29 @@
-# support-agent-core!!!
+# support-agent-core
 
-
-
-Orquestador **RAG (Retrieval-Augmented Generation) + Agente con Tool Calling** desarrollado en **Node.js, TypeScript y Express**, diseñado para soporte automatizado en entornos fintech.
+Orquestador **RAG (Retrieval-Augmented Generation) + Agente con Tool Calling + Streaming SSE** desarrollado en **Node.js, TypeScript, Express y Prisma**, diseñado para soporte automatizado en entornos fintech.
 
 ## Arquitectura
 
-- **`src/config/env.ts`**: Validación de variables de entorno en tiempo de ejecución con **Zod**.
-- **`src/modules/knowledge/vectorStore.ts`**: Almacén vectorial en memoria con búsqueda semántica por **similitud de coseno** y generación de embeddings mediante `@google/genai` (`gemini-embedding-001`) con fallback determinista local para pruebas sin red.
-- **`src/modules/tools/agentTools.ts`**: Definición de herramientas tipadas (`getWalletBalance`, `calculateTransferFee`) con declaraciones estructuradas para el modelo y validación estricta de parámetros mediante Zod.
-- **`src/modules/agent/agentService.ts`**: Orquestador que recupera contexto relevante de la base de conocimiento, construye el `systemInstruction` y gestiona el bucle iterativo de *function calling* hasta generar la respuesta final.
-- **`src/server.ts`**: API REST en Express con endpoints para indexar documentos y conversar con el agente.
+- **`src/config/env.ts`**: Validación estricta de variables de entorno (`DATABASE_URL`, `GEMINI_API_KEY`, `PORT`) mediante **Zod**.
+- **`src/modules/knowledge/vectorStore.ts`**: Almacén vectorial en memoria con búsqueda semántica por **similitud de coseno** y generación de embeddings con `@google/genai` (`gemini-embedding-001`), incluyendo fallback determinista local para entornos sin red.
+- **`src/modules/tools/agentTools.ts`**: Herramientas fintech tipadas (`getWalletBalance`, `calculateTransferFee`) con declaraciones estructuradas para Gemini y validación de parámetros con Zod.
+- **`src/modules/agent/conversationRepository.ts`**: Capa de persistencia con **Prisma** (`KnowledgeDocument`, `Conversation`, `ChatMessage`) desacoplada mediante la interfaz `ConversationStore`.
+- **`src/modules/agent/agentService.ts`**: Orquestador principal que combina recuperación de contexto RAG, ejecución iterativa de *function calling*, historial opcional y emisión de eventos incrementales (`askStream`).
+- **`src/server.ts`**: API REST en Express con soporte para respuestas estándar JSON y *Server-Sent Events* (SSE).
 
 ## Endpoints
 
 | Método | Ruta | Descripción |
 | :--- | :--- | :--- |
-| `GET` | `/health` | Estado del servicio y disponibilidad de `GEMINI_API_KEY`. |
-| `POST` | `/api/knowledge` | Indexa un documento (`id`, `title`, `content`) en el almacén vectorial. |
-| `POST` | `/api/chat` | Ejecuta una consulta (`message`) combinando RAG y *tool calling*. |
+| `GET` | `/health` | Estado del servicio, disponibilidad de `GEMINI_API_KEY` y conexión a base de datos. |
+| `POST` | `/api/knowledge` | Indexa un documento (`id`, `title`, `content`) en el almacén vectorial y en PostgreSQL (si `DATABASE_URL` está activa). |
+| `POST` | `/api/chat` | Ejecuta una consulta (`message`, `conversationId?`) combinando RAG, *tool calling* y persistencia de turno. |
+| `POST` | `/api/chat/stream` | Emite eventos SSE en tiempo real (`retrieved_docs`, `tool_call`, `delta`, `done`). |
 
-## Instalación y ejecución
+## Instalación y pruebas
 
 ```bash
 npm install
+npx prisma generate
 npm test
 npm run dev
