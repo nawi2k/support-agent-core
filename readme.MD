@@ -1,8 +1,8 @@
-# support-agent-core
+# support-agent-core!!
 
 Orquestador **RAG (Retrieval-Augmented Generation) + Agente con Tool Calling + Streaming SSE** desarrollado en **Node.js, TypeScript, Express y Prisma**, diseñado para soporte automatizado en entornos fintech.
 
-## Arquitectura
+## Arquitectura!!
 
 - **`src/config/env.ts`**: Validación estricta de variables de entorno (`DATABASE_URL`, `GEMINI_API_KEY`, `PORT`) mediante **Zod**.
 - **`src/modules/knowledge/vectorStore.ts`**: Almacén vectorial en memoria con búsqueda semántica por **similitud de coseno** y generación de embeddings con `@google/genai` (`gemini-embedding-001`), incluyendo fallback determinista local para entornos sin red.
