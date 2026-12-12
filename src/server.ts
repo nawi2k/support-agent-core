@@ -70,6 +70,30 @@ app.post('/api/chat', async (req: Request, res: Response) => {
   res.json(reply);
 });
 
+app.post('/api/chat/stream', async (req: Request, res: Response) => {
+  const parsed = chatSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Payload inválido', details: parsed.error.flatten() });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders();
+
+  await agentService.askStream(
+    parsed.data.message,
+    (event) => {
+      res.write(`event: ${event.type}\n`);
+      res.write(`data: ${JSON.stringify(event.data)}\n\n`);
+    },
+    { conversationId: parsed.data.conversationId }
+  );
+
+  res.end();
+});
+
 async function bootstrap() {
   await knowledgeStore.addDocument(
     'policy-fees',
@@ -94,5 +118,3 @@ export { app };
 if (require.main === module) {
   bootstrap();
 }
-
-bootstrap();
