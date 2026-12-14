@@ -1,0 +1,136 @@
+New-Item -ItemType Directory -Path .\public -Force | Out-Null
+
+@'
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>support-agent-core | Fintech AI Support</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; padding: 24px; }
+    .container { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 16px; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 12px; }
+    h1 { margin: 0; font-size: 1.25rem; color: #38bdf8; }
+    .badge { font-size: 0.75rem; background: #1e293b; padding: 4px 10px; border-radius: 999px; color: #94a3b8; }
+    #chat { background: #1e293b; border-radius: 12px; padding: 16px; min-height: 360px; max-height: 520px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .msg { padding: 12px 14px; border-radius: 10px; line-height: 1.45; white-space: pre-wrap; }
+    .user { background: #0284c7; align-self: flex-end; max-width: 80%; }
+    .assistant { background: #334155; align-self: flex-start; max-width: 88%; }
+    .meta { font-size: 0.78rem; color: #94a3b8; margin-top: 6px; border-top: 1px solid #475569; padding-top: 6px; }
+    form { display: flex; gap: 10px; }
+    input { flex: 1; padding: 12px 14px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 0.95rem; }
+    button { padding: 12px 20px; border-radius: 8px; border: none; background: #38bdf8; color: #0f172a; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>support-agent-core</h1>
+      <span class="badge" id="status">Conectando...</span>
+    </header>
+
+    <div id="chat">
+      <div class="msg assistant">Hola. Consultame sobre comisiones, límites operativos, saldo de billetera (ej. <b>wallet-001</b>) o cálculo de tarifas de transferencia.</div>
+    </div>
+
+    <form id="form">
+      <input id="input" type="text" placeholder="Ej: ¿Cuánto saldo tiene wallet-001 y cuánto sale transferir 20000 inmediata?" required />
+      <button type="submit" id="btn">Enviar</button>
+    </form>
+  </div>
+
+  <script>
+    const chat = document.getElementById('chat');
+    const form = document.getElementById('form');
+    const input = document.getElementById('input');
+    const btn = document.getElementById('btn');
+    const statusBadge = document.getElementById('status');
+
+    fetch('/health')
+      .then(r => r.json())
+      .then(d => {
+        statusBadge.textContent = d.hasGeminiKey ? 'Gemini Activo' : 'Modo Local';
+      })
+      .catch(() => { statusBadge.textContent = 'Sin conexión'; });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const message = input.value.trim();
+      if (!message) return;
+
+      const userDiv = document.createElement('div');
+      userDiv.className = 'msg user';
+      userDiv.textContent = message;
+      chat.appendChild(userDiv);
+
+      const botDiv = document.createElement('div');
+      botDiv.className = 'msg assistant';
+      const textSpan = document.createElement('span');
+      const metaDiv = document.createElement('div');
+      metaDiv.className = 'meta';
+      botDiv.appendChild(textSpan);
+      chat.appendChild(botDiv);
+
+      input.value = '';
+      btn.disabled = true;
+      chat.scrollTop = chat.scrollHeight;
+
+      try {
+        const res = await fetch('/api/chat/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message })
+        });
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let docs = [];
+        let tools = [];
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const blocks = buffer.split('\n\n');
+          buffer = blocks.pop() || '';
+
+          for (const block of blocks) {
+            const lines = block.split('\n');
+            const eventLine = lines.find(l => l.startsWith('event: '));
+            const dataLine = lines.find(l => l.startsWith('data: '));
+            if (!eventLine || !dataLine) continue;
+
+            const type = eventLine.replace('event: ', '').trim();
+            const data = JSON.parse(dataLine.replace('data: ', ''));
+
+            if (type === 'retrieved_docs') docs = data.map(d => d.title);
+            if (type === 'tool_call') tools.push(data.name);
+            if (type === 'delta') textSpan.textContent += data;
+            if (type === 'done') {
+              const info = [];
+              if (docs.length) info.push('RAG: ' + docs.join(', '));
+              if (tools.length) info.push('Tools: ' + tools.join(', '));
+              if (info.length) {
+                metaDiv.textContent = info.join(' | ');
+                botDiv.appendChild(metaDiv);
+              }
+            }
+            chat.scrollTop = chat.scrollHeight;
+          }
+        }
+      } catch (err) {
+        textSpan.textContent = 'Error al consultar el agente.';
+      } finally {
+        btn.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
+</body>
+</html>
+'@ | Set-Content -Path .\public\index.html -Encoding UTF8
