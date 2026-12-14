@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express, { Request, Response } from 'express';
 import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
@@ -8,6 +9,7 @@ import { PrismaConversationStore } from './modules/agent/conversationRepository'
 
 const app = express();
 app.use(express.json());
+app.use(express.static(path.join(process.cwd(), 'public')));
 
 const prisma = env.DATABASE_URL ? new PrismaClient() : undefined;
 const conversationStore = prisma ? new PrismaConversationStore(prisma) : undefined;
